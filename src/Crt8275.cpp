@@ -32,6 +32,8 @@
 #include "PlatformCore.h"
 #include "Emulation.h"
 
+#include <new>
+
 using namespace std;
 
 ////////////////////////////
@@ -113,11 +115,37 @@ void Crt8275::prepareFrame()
 }
 
 
+// 64 строки по 80 символов заняли бы 30 КБ, а реально строк обычно не больше 32
+bool Crt8275::reserveRows(int nRows)
+{
+    if (nRows <= m_frameRows)
+        return true;
+
+    nRows = (nRows + 7) & ~7;
+    delete[] m_frame.symbols;
+    m_frame.symbols = new (nothrow) Symbol[nRows][Frame::c_maxChars];
+    if (!m_frame.symbols) {
+        m_frameRows = 0;
+        m_frame.nRows = 0;
+        return false;
+    }
+    m_frameRows = nRows;
+    for (int row = 0; row < nRows; row++)
+        for (auto& symbol : m_frame.symbols[row])
+            symbol = { 0xaaaaaaaau, 0, { 0 } };
+    return true;
+}
+
+
 void Crt8275::displayBuffer()
 {
+    if (!reserveRows(m_nRows))
+        return;
+
     m_frame.nRows = m_nRows;
     m_frame.nLines = m_nLines;
-    m_frame.nCharsPerRow = m_nCharsPerRow;
+    const int nChars = m_nCharsPerRow < Frame::c_maxChars ? m_nCharsPerRow : Frame::c_maxChars;
+    m_frame.nCharsPerRow = nChars;
     m_frame.isOffsetLineMode = m_isOffsetLine;
 
     // ffame format check fields
@@ -126,10 +154,14 @@ void Crt8275::displayBuffer()
 
     bool isBlankedToTheEndOfRow = false;
 
+    // Готовые признаки строк символа (биты vsp и lten чередуются)
+    constexpr uint32_t c_allBlank = 0xaaaaaaaau;
+    const uint32_t edgesBlank = m_undLine > 7 ? 2u | (2u << ((m_nLines - 1) << 1)) : 0;
+
     int fifoPos = 0;
 
-    for (int i = 0; i < m_nCharsPerRow; i++) {
-        uint8_t chr = m_rowBuf[i % 80];
+    for (int i = 0; i < nChars; i++) {
+        uint8_t chr = m_rowBuf[i];
 
         if (isBlankedToTheEndOfRow || m_isBlankedToTheEndOfScreen || !m_isDisplayStarted)
             chr = 0;
@@ -151,20 +183,11 @@ void Crt8275::displayBuffer()
         si.chr = chr & 0x7F;
         if (!m_isDisplayStarted || isBlankedToTheEndOfRow || m_isBlankedToTheEndOfScreen) {
             si.symbolAttributes.attrs(0);
-            for (int j = 0; j < m_nLines; j++) {
-                si.vsp(j, true);
-                si.lten(j, false);
-            }
+            si.symLineAttrs = c_allBlank;
         } else if (chr < 0x80) {
             // Ordinary symbol
             si.symbolAttributes.attrs(m_curReverse, m_curHighlight, m_curGpa0, m_curGpa1);
-            for (int j = 0; j < m_nLines; j++) {
-                if ((m_undLine > 7) && ((j == 0) || (j == m_nLines - 1)))
-                    si.vsp(j, true);
-                else
-                    si.vsp(j, m_curBlink && (m_frameCount & 0x10));
-                si.lten(j, false);
-            }
+            si.symLineAttrs = m_curBlink && (m_frameCount & 0x10) ? c_allBlank : edgesBlank;
             if (m_curUnderline) {
                 si.lten(m_undLine, true);
                 if (m_curBlink)

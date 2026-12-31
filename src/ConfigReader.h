@@ -40,14 +40,14 @@ class ConfigReader : public EmuObject
 
     private:
         struct ConfigReaderState {
-            std::istringstream* inputStream;
+            std::istream* inputStream;
             int curLine;
             std::string configFileName;
         };
 
         std::string m_prefix;
         std::string m_configFileName;
-        std::istringstream* m_inputStream;
+        std::istream* m_inputStream;
         int m_curLine;
         std::map<std::string, std::string> m_varMap;
         std::stack<ConfigReaderState> m_stateStack;

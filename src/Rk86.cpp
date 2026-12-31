@@ -23,6 +23,9 @@
 #include "SoundMixer.h"
 #include "Crt8275.h"
 
+#include <utility>
+#include <pico.h>
+
 using namespace std;
 
 
@@ -115,181 +118,106 @@ uint8_t Rk86Renderer::getCurBgColor(bool, bool, bool)
     return 0;
 }
 
-void Rk86Renderer::primaryRenderFrame() {
+// 6 точек знакогенератора: слева старший бит, в плоскости кадра - младший
+static const uint8_t __not_in_flash("rk86video") c_mirror6[64] = {
+    0x00, 0x20, 0x10, 0x30, 0x08, 0x28, 0x18, 0x38, 0x04, 0x24, 0x14, 0x34, 0x0c, 0x2c, 0x1c, 0x3c,
+    0x02, 0x22, 0x12, 0x32, 0x0a, 0x2a, 0x1a, 0x3a, 0x06, 0x26, 0x16, 0x36, 0x0e, 0x2e, 0x1e, 0x3e,
+    0x01, 0x21, 0x11, 0x31, 0x09, 0x29, 0x19, 0x39, 0x05, 0x25, 0x15, 0x35, 0x0d, 0x2d, 0x1d, 0x3d,
+    0x03, 0x23, 0x13, 0x33, 0x0b, 0x2b, 0x1b, 0x3b, 0x07, 0x27, 0x17, 0x37, 0x0f, 0x2f, 0x1f, 0x3f
+};
+
+
+// Строки растра собираются байтами, а не по точкам: на RP2040 поточечный
+// вариант занимал бы большую часть времени ядра.
+void Rk86Renderer::primaryRenderFrame()
+{
     calcAspectRatio(m_fntCharWidth);
 
     const Frame* frame = m_crt->getFrame();
 
-    int nRows = frame->nRows;
-    int nLines = frame->nLines;
-    int nChars = frame->nCharsPerRow;
+    const int nRows = frame->nRows;
+    const int nLines = frame->nLines;
+    const int nChars = frame->nCharsPerRow;
+    const bool color = m_colorMode == RCM_COLOR1 || m_colorMode == RCM_COLOR2 || m_colorMode == RCM_COLOR3;
 
-    m_sizeX = nChars * m_fntCharWidth;
-    if (m_sizeX & 7) m_sizeX += 8 - (m_sizeX & 7); // adjust X to be divisionable to 8
+    m_sizeX = (nChars * m_fntCharWidth + 7) & ~7; // adjust X to be divisionable to 8
     m_sizeY = nRows * nLines;
-
     m_dataSize = (m_sizeY * m_sizeX) >> 3;
-    if (m_dataSize > m_bufSize) {
-#if LOG
-    emuLog << "m_dataSize: " << to_string(m_dataSize) << "; m_sizeX: " << to_string(m_sizeX) << "; m_sizeY: " << to_string(m_sizeY) << "\n";
-#endif
-        if (m_pixelData)
-            delete[] m_pixelData;
-        if (m_pixelData2)
-            delete[] m_pixelData2;
-        if (m_pixelData3)
-            delete[] m_pixelData3;
-        m_pixelData = new uint8_t [m_dataSize];
-        m_pixelData2 = new uint8_t [m_dataSize];
-        m_pixelData3 = new uint8_t [m_dataSize];
-        memset(m_pixelData, 0, m_dataSize);
-        memset(m_pixelData2, 0, m_dataSize);
-        memset(m_pixelData3, 0, m_dataSize);
-        m_bufSize = m_dataSize;
-    }
-    if (m_colorMode == RCM_COLOR1 || m_colorMode == RCM_COLOR2 || m_colorMode == RCM_COLOR3) {
-        Crt3Bit rowPtr = { m_pixelData, m_pixelData2, m_pixelData3, 0 };
-        for (int row = 0; row < nRows; row++) {
-            Crt3Bit chrPtr = rowPtr;
-            bool curLten[16];
-            memset(curLten, 0, sizeof(curLten));
-            for (int chr = 0; chr < nChars; chr++) {
-                Symbol symbol = frame->symbols[row][chr];
-                Crt3Bit linePtr = chrPtr;
-                bool hglt;
-                if (!m_hgltOffset || (chr == nChars - 1))
-                    hglt = symbol.symbolAttributes.hglt();
-                else
-                    hglt = frame->symbols[row][chr+1].symbolAttributes.hglt();
-                bool gpa0, gpa1;
-                if (!m_gpaOffset || (chr == nChars - 1)) {
-                    gpa0 = symbol.symbolAttributes.gpa0();
-                    gpa1 = symbol.symbolAttributes.gpa1();
-                }
-                else {
-                    gpa0 = frame->symbols[row][chr+1].symbolAttributes.gpa0();
-                    gpa1 = frame->symbols[row][chr+1].symbolAttributes.gpa1();
-                }
-                bool rvv;
-                if (!m_rvvOffset || (chr == nChars - 1))
-                    rvv = symbol.symbolAttributes.rvv();
-                else
-                    rvv = frame->symbols[row][chr+1].symbolAttributes.rvv();
-                const uint8_t* fntPtr = getCurFontPtr(gpa0, gpa1, hglt);
-                uint8_t fgColor = getCurFgColor(gpa0, gpa1, hglt);
-                uint8_t bgColor = getCurBgColor(gpa0, gpa1, hglt);
-                for (int ln = 0; ln < nLines; ln++) {
-                    int lc;
-                    if (!frame->isOffsetLineMode)
-                        lc = ln;
-                    else
-                        lc = ln != 0 ? ln - 1 : nLines - 1;
-                    bool vsp = symbol.vsp(ln);
-                    bool lten;
-                    if (!m_ltenOffset || (chr == nChars - 1))
-                        lten = symbol.lten(ln);
-                    else
-                        lten = frame->symbols[row][chr+1].lten(ln);
-                    curLten[ln] = m_dashedLten ? lten && !curLten[ln] : lten;
-            ///    if (!m_customDraw) {
-                    uint16_t fntLine = fntPtr[symbol.chr * m_fntCharHeight + (lc & m_fntLcMask)] << (8 - m_fntCharWidth);
 
-                    for (int pt = 0; pt < m_fntCharWidth; pt++) {
-                        bool v = curLten[ln] || !(vsp || (fntLine & 0x80));
-                        if (rvv && m_useRvv)
-                            v = !v;
-                        linePtr.set3Bit(pt, v ? fgColor : bgColor);
-                        fntLine <<= 1;
-                    }
-                    if (m_dashedLten && (curLten[ln] || !(vsp || (fntLine & 0x400))))
-                        curLten[ln] = true;
-            ///    } else
-            ///        customDrawSymbolLine(linePtr, symbol.chr, lc, lten, vsp, rvv, gpa0, gpa1, hglt);
-                    linePtr += m_sizeX;
-                }
-                chrPtr += m_fntCharWidth;
-            }
-            rowPtr += nLines * m_sizeX;
-        }
-        graphics_set_1bit_buffer3(m_pixelData, m_pixelData2, m_pixelData3, m_sizeX, m_sizeY);
-        return;
-    }
-    memcpy(m_pixelData2, m_pixelData, m_dataSize);
-    memset(m_pixelData, 0, m_dataSize);
-    Crt1Bit rowPtr = (m_pixelData);
+    reservePlanes(m_dataSize, color ? 3 : 2);
 
+    // Ч/б кадр строится в невидимой плоскости, цветной - сразу в трёх видимых
+    uint8_t* planes[3] = { m_pixelData, m_pixelData2, m_pixelData3 };
+    const int nPlanes = color ? 3 : 1;
+    const int stride = m_sizeX >> 3;
+
+    uint32_t lineAttrs[Frame::c_maxChars];
+    uint8_t chars[Frame::c_maxChars];
+    uint8_t invert[Frame::c_maxChars];
+    uint8_t colors[Frame::c_maxChars];
+
+    int offset = 0;
     for (int row = 0; row < nRows; row++) {
-        Crt1Bit chrPtr = rowPtr;
-        bool curLten[16];
-        memset(curLten, 0, sizeof(curLten));
+        const Symbol* symbols = frame->symbols[row];
         for (int chr = 0; chr < nChars; chr++) {
-            Symbol symbol = frame->symbols[row][chr];
-            Crt1Bit linePtr = chrPtr;
-
-            bool hglt;
-            if (!m_hgltOffset || (chr == nChars - 1))
-                hglt = symbol.symbolAttributes.hglt();
-            else
-                hglt = frame->symbols[row][chr+1].symbolAttributes.hglt();
-
-            bool gpa0, gpa1;
-            if (!m_gpaOffset || (chr == nChars - 1)) {
-                gpa0 = symbol.symbolAttributes.gpa0();
-                gpa1 = symbol.symbolAttributes.gpa1();
-            }
-            else {
-                gpa0 = frame->symbols[row][chr+1].symbolAttributes.gpa0();
-                gpa1 = frame->symbols[row][chr+1].symbolAttributes.gpa1();
-            }
-
-            bool rvv;
-            if (!m_rvvOffset || (chr == nChars - 1))
-                rvv = symbol.symbolAttributes.rvv();
-            else
-                rvv = frame->symbols[row][chr+1].symbolAttributes.rvv();
-
-            const uint8_t* fntPtr = getCurFontPtr(gpa0, gpa1, hglt);
-            uint8_t fgColor = getCurFgColor(gpa0, gpa1, hglt);
-            uint8_t bgColor = getCurBgColor(gpa0, gpa1, hglt);
-
-            for (int ln = 0; ln < nLines; ln++) {
-                int lc;
-                if (!frame->isOffsetLineMode)
-                    lc = ln;
-                else
-                    lc = ln != 0 ? ln - 1 : nLines - 1;
-
-                bool vsp = symbol.vsp(ln);
-                bool lten;
-                if (!m_ltenOffset || (chr == nChars - 1))
-                    lten = symbol.lten(ln);
-                else
-                    lten = frame->symbols[row][chr+1].lten(ln);
-
-                curLten[ln] = m_dashedLten ? lten && !curLten[ln] : lten;
-
-                if (!m_customDraw) {
-                    uint16_t fntLine = fntPtr[symbol.chr * m_fntCharHeight + (lc & m_fntLcMask)] << (8 - m_fntCharWidth);
-
-                    for (int pt = 0; pt < m_fntCharWidth; pt++) {
-                        bool v = curLten[ln] || !(vsp || (fntLine & 0x80));
-                        if (rvv && m_useRvv)
-                            v = !v;
-                        linePtr.setBit(pt, v ? fgColor : bgColor);
-                        fntLine <<= 1;
-                    }
-                    if (m_dashedLten && (curLten[ln] || !(vsp || (fntLine & 0x400))))
-                        curLten[ln] = true;
-                } else
-                    customDrawSymbolLine(linePtr, symbol.chr, lc, lten, vsp, rvv, gpa0, gpa1, hglt);
-                linePtr += m_sizeX;
-            }
-            chrPtr += m_fntCharWidth;
+            const Symbol& symbol = symbols[chr];
+            const Symbol& next = chr == nChars - 1 ? symbol : symbols[chr + 1];
+            const SymbolAttributes& gpa = (m_gpaOffset ? next : symbol).symbolAttributes;
+            lineAttrs[chr] = (m_ltenOffset ? (symbol.symLineAttrs & 0xaaaaaaaau) | (next.symLineAttrs & 0x55555555u)
+                                           : symbol.symLineAttrs);
+            chars[chr] = symbol.chr;
+            invert[chr] = m_useRvv && (m_rvvOffset ? next : symbol).symbolAttributes.rvv() ? 0x3f : 0;
+            colors[chr] = getCurFgColor(gpa.gpa0(), gpa.gpa1(), (m_hgltOffset ? next : symbol).symbolAttributes.hglt());
         }
-        rowPtr += nLines * m_sizeX;
+
+        for (int ln = 0; ln < nLines; ln++, offset += stride) {
+            const int lc = !frame->isOffsetLineMode ? ln : ln != 0 ? ln - 1 : nLines - 1;
+            const uint8_t* font = m_font + (lc & m_fntLcMask);
+            const int shift = ln << 1;
+
+            uint32_t acc[3] = { 0, 0, 0 };
+            uint8_t* out[3] = { planes[0] + offset, planes[1] + offset, color ? planes[2] + offset : nullptr };
+            unsigned bits = 0;
+            bool curLten = false;
+
+            for (int chr = 0; chr < nChars; chr++) {
+                const uint32_t attrs = lineAttrs[chr] >> shift;
+                const bool lten = attrs & 1;
+                const bool vsp = attrs & 2;
+                const uint8_t glyph = font[chars[chr] << 3];
+
+                curLten = m_dashedLten ? lten && !curLten : lten;
+                uint32_t dots = curLten ? 0x3f : vsp ? 0 : ~glyph & 0x3f;
+                dots = c_mirror6[dots ^ invert[chr]];
+                if (m_dashedLten && !vsp && !(glyph & 4))
+                    curLten = true;
+
+                for (int i = 0; i < nPlanes; i++)
+                    if (colors[chr] & (1 << i))
+                        acc[i] |= dots << bits;
+                bits += 6;
+                if (bits >= 8) {
+                    bits -= 8;
+                    for (int i = 0; i < nPlanes; i++) {
+                        *out[i]++ = uint8_t(acc[i]);
+                        acc[i] >>= 8;
+                    }
+                }
+            }
+            if (bits)
+                for (int i = 0; i < nPlanes; i++)
+                    *out[i]++ = uint8_t(acc[i]);
+        }
     }
-    graphics_set_1bit_buffer(m_pixelData2, m_sizeX, m_sizeY);
+
+    if (color) {
+        showPlanes(m_pixelData, m_pixelData2, m_pixelData3, m_fntCharWidth, nLines);
+    } else {
+        showPlanes(m_pixelData, nullptr, nullptr, m_fntCharWidth, nLines);
+        std::swap(m_pixelData, m_pixelData2);
+    }
 }
+
 
 const uint8_t* Rk86Renderer::getCurFontPtr(bool, bool, bool)
 {
@@ -374,6 +302,8 @@ string Rk86Renderer::getPropertyStringValue(const string& propertyName)
                 return "color1";
             case RCM_COLOR2:
                 return "color2";
+            case RCM_COLOR3:
+                return "color3";
         }
     }
 

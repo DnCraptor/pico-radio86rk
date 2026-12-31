@@ -2,6 +2,7 @@
 #include <cstring>
 #include <cstdarg>
 #include <algorithm>
+#include <iterator>
 
 #include <pico/multicore.h>
 #include <pico/stdlib.h>
@@ -33,6 +34,8 @@
 #include "Pal.h"
 #include "CmdLine.h"
 #include "Emulation.h"
+#include "Rk86Video.h"
+#include "pico/util/queue.h"
 
 #pragma GCC optimize("Ofast")
 
@@ -53,6 +56,7 @@ input_bits_t gamepad1_bits = { false, false, false, false, false, false, false, 
 static input_bits_t gamepad2_bits = { false, false, false, false, false, false, false, false };
 
 void repeat_handler(void);
+void repeat_me_for_input();
 
 #define JPAD (Config::secondJoy == 3 ? back2joy2: joyPushData)
 
@@ -357,54 +361,31 @@ PalKeyCode pressed_key[256] = { PalKeyCode::PK_NONE };
 
 Emulation* g_emulation = nullptr;
 
-#if 1
-#include <queue>
-static std::queue<PalKeyCodeAction*> actions;
+static queue_t actions;
 
 inline static void addKey(PalKeyCode vk, bool pressed) {
-    actions.push(new PalKeyCodeAction(vk, pressed));
+    PalKeyCodeAction action(vk, pressed);
+    queue_try_add(&actions, &action);
 }
 
 PalKeyCodeAction getKey() {
-    if (actions.empty()) return PalKeyCodeAction();
-    PalKeyCodeAction* p = actions.front();
-    actions.pop();
-    if (!p) return PalKeyCodeAction();
-    PalKeyCodeAction res = *p;
-    delete p;
-    return res;
-}
-
-void processKeys() {
-    if (!actions.empty()) {
-        PalKeyCodeAction* p = actions.front();
-        actions.pop();
-        if (p && g_emulation) {
-            g_emulation->activePlatformKey(p->vk, p->pressed);
-            delete p;
-        }
-    }
-}
-#else
-volatile static PalKeyCodeAction lastKey;
-volatile static bool isLastKey;
-inline static void addKey(PalKeyCode vk, bool pressed) {
-    lastKey.vk = vk;
-    lastKey.pressed = pressed;
-    isLastKey = true;
-}
-PalKeyCodeAction getKey() {
-    if (!isLastKey) return PalKeyCodeAction();
-    isLastKey = false;
-    return lastKey;
-}
-void processKeys() {
-    if (isLastKey && g_emulation) {
-        isLastKey = false;
-        g_emulation->activePlatformKey(lastKey.vk, lastKey.pressed);
-    }
-}
+#ifdef HDMI_DVI
+    repeat_me_for_input();
 #endif
+    PalKeyCodeAction action;
+    queue_try_remove(&actions, &action);
+    return action;
+}
+
+void processKeys() {
+#ifdef HDMI_DVI
+    repeat_me_for_input();
+#endif
+    PalKeyCodeAction action;
+    while (queue_try_remove(&actions, &action))
+        if (g_emulation)
+            g_emulation->activePlatformKey(action.vk, action.pressed);
+}
 
 void repeat_handler() {
     /// TODO
@@ -537,9 +518,17 @@ void ///__not_in_flash_func(
     hid_keyboard_report_t const *report,
     hid_keyboard_report_t const *prev_report
 ) {
+    static const PalKeyCode modifiers[8] = {
+        PK_LCTRL, PK_LSHIFT, PK_LALT, PK_NONE,
+        PK_RCTRL, PK_RSHIFT, PK_RALT, PK_NONE
+    };
     static bool numlock = false;
+    unsigned changed = report->modifier ^ prev_report->modifier;
+    for (unsigned i = 0; i < 8; ++i)
+        if ((changed & (1u << i)) && modifiers[i] != PK_NONE && g_emulation)
+            addKey(modifiers[i], (report->modifier & (1u << i)) != 0);
     for (uint8_t pkc: prev_report->keycode) {
-        if (!pkc) continue;
+        if (!pkc || (pkc >= 0xe0 && pkc <= 0xe7)) continue;
         bool key_still_pressed = false;
         for (uint8_t kc: report->keycode) {
             if (kc == pkc) {
@@ -555,7 +544,7 @@ void ///__not_in_flash_func(
         }
     }
     for (uint8_t kc: report->keycode) {
-        if (!kc) continue;
+        if (!kc || (kc >= 0xe0 && kc <= 0xe7)) continue;
         PalKeyCode vk = pressed_key[kc];
         if (vk == PalKeyCode::PK_NONE) { // it was not yet pressed
             vk = map_key(kc);
@@ -568,12 +557,10 @@ void ///__not_in_flash_func(
                 else if (vk == PK_KP_MINUS) graphics_dec_y();
                 else if (vk == PK_KP_MUL) graphics_inc_x();
                 else if (vk == PK_KP_DIV) graphics_dec_x();
-            //    else if (vk == PK_NUMLOCK) {
-            //        numlock = !numlock;
-            //        uint8_t m = ((uint8_t)graphics_get_mode() + 1);
-            //        if (m >= UNSUPPORTED_MODE) m = GRAPHICSMODE_DEFAULT;
-            //        graphics_set_mode((enum graphics_mode_t)m);
-            //    }
+                else if (vk == PK_NUMLOCK) {
+                    numlock = !numlock;
+
+                }
             }
         }
     }
@@ -616,62 +603,32 @@ void /// __scratch_x("render")
 #endif
 }
 
-uint8_t* tmp_screen = nullptr;
 
 void __scratch_x("render") render_core() {
     multicore_lockout_victim_init();
     graphics_init();
-    graphics_set_buffer((uint8_t*)tmp_screen, DISP_WIDTH, DISP_HEIGHT);
+    rk86VideoInit();
     graphics_set_bgcolor(0x000000);
     graphics_set_flashmode(false, false);
-    sem_acquire_blocking(&vga_start_semaphore);
+    sem_release(&vga_start_semaphore);
+#ifdef HDMI_DVI
+    hdmi_dvi_core_loop();
+#else
     while (true) {
         repeat_me_for_input();
         tight_loop_contents();
     }
+#endif
     __unreachable();
 }
 
-#if SOFTTV
-typedef struct tv_out_mode_t {
-    // double color_freq;
-    float color_index;
-    COLOR_FREQ_t c_freq;
-    enum graphics_mode_t mode_bpp;
-    g_out_TV_t tv_system;
-    NUM_TV_LINES_t N_lines;
-    bool cb_sync_PI_shift_lines;
-    bool cb_sync_PI_shift_half_frame;
-} tv_out_mode_t;
-extern tv_out_mode_t tv_out_mode;
-
-bool color_mode=true;
-bool toggle_color() {
-    color_mode=!color_mode;
-    if(color_mode) {
-        tv_out_mode.color_index= 1.0f;
-    } else {
-        tv_out_mode.color_index= 0.0f;
-    }
-
-    return true;
-}
-#endif
-
-#ifdef I2S_SOUND
 i2s_config_t i2s_config = {
-		.sample_freq = I2S_FREQUENCY, 
-		.channel_count = 2,
-		.data_pin = PWM_PIN0,
-		.clock_pin_base = PWM_PIN1,
-		.pio = pio1,
-		.sm = 0,
-        .dma_channel = 0,
-        .dma_trans_count = 0,
-        .dma_buf = NULL,
-        .volume = 0
-	};
-#endif
+    .sample_freq = 50000,
+    .channel_count = 2,
+    .data_pin = AUDIO_DATA_PIN,
+    .clock_pin_base = AUDIO_CLOCK_PIN,
+    .pio = pio1,
+};
 
 #ifdef LOAD_WAV_PIO
 inline static void inInit(uint gpio) {
@@ -681,38 +638,17 @@ inline static void inInit(uint gpio) {
 }
 #endif
 
-#ifdef AUDIO_PWM_PIN
-#include "hardware/pwm.h"
-#endif
+extern bool palProbeAudioOutput();
 
 void init_sound() {
-#ifndef I2S_SOUND
-    pwm_config config = pwm_get_default_config();
-    gpio_set_function(PWM_PIN0, GPIO_FUNC_PWM);
-    gpio_set_function(PWM_PIN1, GPIO_FUNC_PWM);
-    pwm_config_set_clkdiv(&config, 1.0f);
-    pwm_config_set_wrap(&config, (1 << 8) - 1); // MAX PWM value
-    pwm_init(pwm_gpio_to_slice_num(PWM_PIN0), &config, true);
-    pwm_init(pwm_gpio_to_slice_num(PWM_PIN1), &config, true);
-    #if BEEPER_PIN
-        gpio_set_function(BEEPER_PIN, GPIO_FUNC_PWM);
-        pwm_config_set_clkdiv(&config, 127);
-        pwm_init(pwm_gpio_to_slice_num(BEEPER_PIN), &config, true);
-    #endif
-#else
-    i2s_config.sample_freq = I2S_FREQUENCY;
-    i2s_config.channel_count = 2;
-    i2s_config.dma_trans_count = 1;
-    i2s_init(&i2s_config);
-#endif
+    palProbeAudioOutput();
+    palSetSampleRate(50000);
 #ifdef LOAD_WAV_PIO
-    //пин ввода звука
     inInit(LOAD_WAV_PIO);
-///	add_repeating_timer_us(-1000000ll / hz, timer_callback, NULL, &m_timer);
 #endif
 }
 
-static const char* argv[3] = {
+static const char* argv[] = {
     "emu80",
     "--platform",
     "rk86"
@@ -727,40 +663,63 @@ static int BUTTER_PSRAM_SIZE = -1;
 volatile uint8_t* PSRAM_DATA = (uint8_t*)0x11000000;
 uint32_t __not_in_flash_func(butter_psram_size)() {
     if (BUTTER_PSRAM_SIZE != -1) return BUTTER_PSRAM_SIZE;
-    for(register int i = MB8; i < MB16; i += 4096)
+    for(int i = MB8; i < MB16; i += 4096)
         PSRAM_DATA[i] = 16;
-    for(register int i = MB4; i < MB8; i += 4096)
+    for(int i = MB4; i < MB8; i += 4096)
         PSRAM_DATA[i] = 8;
-    for(register int i = MB1; i < MB4; i += 4096)
+    for(int i = MB1; i < MB4; i += 4096)
         PSRAM_DATA[i] = 4;
-    for(register int i = 0; i < MB1; i += 4096)
+    for(int i = 0; i < MB1; i += 4096)
         PSRAM_DATA[i] = 1;
-    register uint32_t res = PSRAM_DATA[MB16 - 4096];
-    for (register int i = MB16 - MB1; i < MB16; i += 4096) {
-        if (res != PSRAM_DATA[i])
+    uint32_t res = PSRAM_DATA[MB16 - 4096];
+    // Без микросхемы на месте PSRAM читается что попало (часто одно и то же
+    // значение по всем адресам), поэтому проверяем, что размер - один из
+    // возможных и что по адресам 0 и 1 МБ читаются разные записанные метки.
+    // Отрицательный результат запоминается: SRam спрашивает размер при каждом
+    // обращении к памяти.
+    if ((res != 4 && res != 8 && res != 16) || PSRAM_DATA[0] != 1 || PSRAM_DATA[MB1] != 4) {
+        BUTTER_PSRAM_SIZE = 0;
+        return 0;
+    }
+    for (int i = MB16 - MB1; i < MB16; i += 4096) {
+        if (res != PSRAM_DATA[i]) {
+            BUTTER_PSRAM_SIZE = 0;
             return 0;
+        }
     }
     BUTTER_PSRAM_SIZE = res << 20;
     return BUTTER_PSRAM_SIZE;
 }
+// QMI direct mode blocks new XIP transfers to both flash and PSRAM.
+// Keep this entire transaction in SRAM and do not call flash-resident code.
+// Called before launching core 1, with interrupts masked during direct mode.
+static void __no_inline_not_in_flash_func(psram_enable_qpi)() {
+    const uint32_t irq_state = save_and_disable_interrupts();
+    qmi_hw->direct_csr = (10u << QMI_DIRECT_CSR_CLKDIV_LSB) |
+                         QMI_DIRECT_CSR_EN_BITS |
+                         QMI_DIRECT_CSR_AUTO_CS1N_BITS;
+    while (qmi_hw->direct_csr & QMI_DIRECT_CSR_BUSY_BITS)
+        ;
+
+    qmi_hw->direct_tx = QMI_DIRECT_TX_NOPUSH_BITS | 0x35u;
+    while (!(qmi_hw->direct_csr & QMI_DIRECT_CSR_TXEMPTY_BITS) ||
+           (qmi_hw->direct_csr & QMI_DIRECT_CSR_BUSY_BITS))
+        ;
+    qmi_hw->direct_csr = 0;
+    restore_interrupts(irq_state);
+}
+
 void __no_inline_not_in_flash_func(psram_init)(uint cs_pin) {
     gpio_set_function(cs_pin, GPIO_FUNC_XIP_CS1);
+    psram_enable_qpi();
 
-    // Enable direct mode, PSRAM CS, clkdiv of 10.
-    qmi_hw->direct_csr = 10 << QMI_DIRECT_CSR_CLKDIV_LSB | \
-                               QMI_DIRECT_CSR_EN_BITS | \
-                               QMI_DIRECT_CSR_AUTO_CS1N_BITS;
-    while (qmi_hw->direct_csr & QMI_DIRECT_CSR_BUSY_BITS)
-        ;
-
-    // Enable QPI mode on the PSRAM
-    const uint CMD_QPI_EN = 0x35;
-    qmi_hw->direct_tx = QMI_DIRECT_TX_NOPUSH_BITS | CMD_QPI_EN;
-
-    while (qmi_hw->direct_csr & QMI_DIRECT_CSR_BUSY_BITS)
-        ;
-
-    const int max_psram_freq = 84000000;
+    // XIP is available again. Clock queries and divisions may call flash code.
+    // Set PSRAM timing for APS6404
+    //
+    // Using an rxdelay equal to the divisor isn't enough when running the APS6404 close to 133MHz.
+    // So: don't allow running at divisor 1 above 100MHz (because delay of 2 would be too late),
+    // and add an extra 1 to the rxdelay if the divided clock is > 100MHz (i.e. sys clock > 200MHz).
+    const int max_psram_freq = 133000000;
     const int clock_hz = clock_get_hz(clk_sys);
     int divisor = (clock_hz + max_psram_freq - 1) / max_psram_freq;
     if (divisor == 1 && clock_hz > 100000000) {
@@ -806,9 +765,6 @@ void __no_inline_not_in_flash_func(psram_init)(uint cs_pin) {
 
     qmi_hw->m[1].wcmd = 0x38;
 
-    // Disable direct mode
-    qmi_hw->direct_csr = 0;
-
     // Enable writes to PSRAM
     hw_set_bits(&xip_ctrl_hw->ctrl, XIP_CTRL_WRITABLE_M1_BITS);
 
@@ -824,13 +780,13 @@ void __attribute__((naked, noreturn)) __printflike(1, 0) dummy_panic(__unused co
         printf(fmt);
 }
 #else
-static uint8_t* PSRAM_DATA = (uint8_t*)0;
+volatile uint8_t* PSRAM_DATA = nullptr;
 uint32_t butter_psram_size() { return 0; }
 #endif
 
 #ifndef PICO_RP2040
 void __not_in_flash() flash_timings() {
-    const int max_flash_freq = 66 * MHZ;
+    const int max_flash_freq = 88 * MHZ;
     const int clock_hz = CPU_MHZ * MHZ;
     int divisor = (clock_hz + max_flash_freq - 1) / max_flash_freq;
     if (divisor == 1 && clock_hz > 100000000) {
@@ -846,55 +802,11 @@ void __not_in_flash() flash_timings() {
 }
 #endif
 
-int main() {
-#if !PICO_RP2040
-    vreg_disable_voltage_limit();
-#if CPU_MHZ < 404
-    vreg_set_voltage(VREG_VOLTAGE_1_50);
-#elif CPU_MHZ < 505
-    vreg_set_voltage(VREG_VOLTAGE_1_60); // TODO: dynamic per CPU freq.
-#else
-    vreg_set_voltage(VREG_VOLTAGE_1_65);
-#endif
-    sleep_ms(33);
-    bool rp2350a = (*((io_ro_32*)(SYSINFO_BASE + SYSINFO_PACKAGE_SEL_OFFSET)) & 1);
-    flash_timings();
-    set_sys_clock_khz(CPU_MHZ * KHZ, 0);
-    uint BUTTER_PSRAM_GPIO = rp2350a ? BUTTER_PSRAM_GPIO_RP2350A
-                                      : BUTTER_PSRAM_GPIO_RP2350B;
-    psram_init(BUTTER_PSRAM_GPIO);
-    exception_set_exclusive_handler(HARDFAULT_EXCEPTION, sigbus);
-#else
-    hw_set_bits(&vreg_and_chip_reset_hw->vreg, VREG_AND_CHIP_RESET_VREG_VSEL_BITS);
-    sleep_ms(10);
-    set_sys_clock_khz(CPU_MHZ * KHZ, true);
-#endif
+// Разбор конфигурации и окно выбора файла не помещаются в 4 КБ стека ядра 0:
+// ниже него лежит стек ядра видеовывода.
+static uint64_t s_emulatorStack[8 * 1024 / sizeof(uint64_t)];
 
-#ifdef KBDUSB
-    tuh_init(BOARD_TUH_RHPORT);
-    ps2kbd.init_gpio();
-#else
-    keyboard_init();
-#endif
-    tmp_screen = new uint8_t[DISP_WIDTH*DISP_HEIGHT];
-    memset((void*)tmp_screen, RGB(0x000000), DISP_WIDTH*DISP_HEIGHT);
-
-    gpio_init(PICO_DEFAULT_LED_PIN);
-    gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
-    for (int i = 0; i < 6; i++) {
-        sleep_ms(33);
-        gpio_put(PICO_DEFAULT_LED_PIN, true);
-        sleep_ms(33);
-        gpio_put(PICO_DEFAULT_LED_PIN, false);
-    }
-
-#if USE_NESPAD
-    nespad_begin(clock_get_hz(clk_sys) / 1000, NES_GPIO_CLK, NES_GPIO_DATA, NES_GPIO_LAT);
-#endif
-    sem_init(&vga_start_semaphore, 0, 1);
-    multicore_launch_core1(render_core);
-    sem_release(&vga_start_semaphore);
-
+static void __attribute__((noreturn)) emulator_core() {
     init_sound();
 ///    pcm_setup(SOUND_FREQUENCY, SOUND_FREQUENCY * 2 / 50); // 882 * 2  = 1764
 #ifdef PSRAM
@@ -910,13 +822,70 @@ int main() {
         f_unlink("/emu80.log");
 #endif
     }
-    graphics_set_buffer(NULL, DISP_WIDTH, DISP_HEIGHT);
-    delete[] tmp_screen;
-    tmp_screen = nullptr;
     int argc = 3;
     palInit(argc, (char**)argv);
     CmdLine cmdLine(argc, (char**)argv);
     new Emulation(cmdLine); // g_emulation присваивается в конструкторе
     palExecute();
     __unreachable();
+}
+
+int main() {
+#if !PICO_RP2040
+    vreg_disable_voltage_limit();
+    vreg_set_voltage(VREG_VOLTAGE_1_50);
+//    vreg_set_voltage(VREG_VOLTAGE_1_60); // TODO: dynamic per CPU freq.
+    sleep_ms(33);
+    bool rp2350a = (*((io_ro_32*)(SYSINFO_BASE + SYSINFO_PACKAGE_SEL_OFFSET)) & 1);
+    flash_timings();
+    set_sys_clock_khz(CPU_MHZ * KHZ, 0);
+    uint BUTTER_PSRAM_GPIO = rp2350a ? BUTTER_PSRAM_GPIO_RP2350A
+                                      : BUTTER_PSRAM_GPIO_RP2350B;
+    psram_init(BUTTER_PSRAM_GPIO);
+    // PSRAM необязательна. На Murmulator 1.x вывод CS (GPIO19) общий с SCK
+    // отдельной SPI PSRAM. Если микросхемы нет, вывод освобождается, а окно
+    // закрывается для записи.
+    if (!butter_psram_size()) {
+        gpio_set_function(BUTTER_PSRAM_GPIO, GPIO_FUNC_NULL);
+        hw_clear_bits(&xip_ctrl_hw->ctrl, XIP_CTRL_WRITABLE_M1_BITS);
+    }
+    exception_set_exclusive_handler(HARDFAULT_EXCEPTION, sigbus);
+#else
+    hw_set_bits(&vreg_and_chip_reset_hw->vreg, VREG_AND_CHIP_RESET_VREG_VSEL_BITS);
+    sleep_ms(10);
+    set_sys_clock_khz(CPU_MHZ * KHZ, true);
+#endif
+
+#ifdef KBDUSB
+    queue_init(&actions, sizeof(PalKeyCodeAction), 128);
+    tuh_init(BOARD_TUH_RHPORT);
+    ps2kbd.init_gpio();
+#else
+    keyboard_init();
+#endif
+
+    gpio_init(PICO_DEFAULT_LED_PIN);
+    gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
+    for (int i = 0; i < 6; i++) {
+        sleep_ms(33);
+        gpio_put(PICO_DEFAULT_LED_PIN, true);
+        sleep_ms(33);
+        gpio_put(PICO_DEFAULT_LED_PIN, false);
+    }
+
+#if USE_NESPAD
+    nespad_begin(clock_get_hz(clk_sys) / 1000, NES_GPIO_CLK, NES_GPIO_DATA, NES_GPIO_LAT);
+#endif
+    sem_init(&vga_start_semaphore, 0, 1);
+    multicore_launch_core1(render_core);
+    sem_acquire_blocking(&vga_start_semaphore);
+
+    // Дальше работаем на своём стеке, main() не возвращается
+    __asm volatile (
+        "msr msp, %0\n"
+        "bx %1\n"
+        : : "r" (s_emulatorStack + std::size(s_emulatorStack)), "r" (emulator_core)
+        : "memory"
+    );
+    __builtin_unreachable();
 }

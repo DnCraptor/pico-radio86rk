@@ -317,6 +317,7 @@ static uint8_t write8_command[] = {
  * @param val Value to write.
  */
 #if defined(PSRAM_ASYNC)
+#if defined(PSRAM_ASYNC)
 __force_inline static void psram_write8_async(psram_spi_inst_t* spi, uint32_t addr, uint8_t val) {
     write8_command[3] = addr >> 16;
     write8_command[4] = addr >> 8;
@@ -325,6 +326,7 @@ __force_inline static void psram_write8_async(psram_spi_inst_t* spi, uint32_t ad
 
     pio_spi_write_async(spi, write8_command, sizeof(write8_command));
 };
+#endif
 #endif
 
 
@@ -484,6 +486,7 @@ __force_inline static void psram_write32(psram_spi_inst_t* spi, uint32_t addr, u
  * @param addr Address to write to.
  * @param val Value to write.
  */
+#if defined(PSRAM_ASYNC)
 __force_inline static void psram_write32_async(psram_spi_inst_t* spi, uint32_t addr, uint32_t val) {
     // Break the address into three bytes and send read command
     write32_command[3] = addr >> 16;
@@ -496,6 +499,7 @@ __force_inline static void psram_write32_async(psram_spi_inst_t* spi, uint32_t a
 
     pio_spi_write_async(spi, write32_command, sizeof(write32_command));
 };
+#endif
 
 
 static uint8_t read32_command[] = {
@@ -597,6 +601,7 @@ static uint8_t write_async_fast_command[134] = {
  * @param src Pointer to the source data to write.
  * @param count Number of bytes to write.
  */
+#if defined(PSRAM_ASYNC)
 __force_inline static void psram_write_async_fast(psram_spi_inst_t* spi, uint32_t addr, uint8_t* val, const size_t count) {
     write_async_fast_command[0] = (4 + count) * 8;
     write_async_fast_command[3] = addr >> 16;
@@ -607,6 +612,7 @@ __force_inline static void psram_write_async_fast(psram_spi_inst_t* spi, uint32_
 
     pio_spi_write_async(spi, write_async_fast_command, 6 + count);
 };
+#endif
 
 extern volatile uint8_t* PSRAM_DATA;
 uint32_t __not_in_flash_func(butter_psram_size)();

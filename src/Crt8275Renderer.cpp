@@ -23,6 +23,7 @@
 
 #include "Globals.h"
 #include "Crt8275Renderer.h"
+#include "Rk86Video.h"
 #include "Emulation.h"
 #include "Crt8275.h"
 #include "graphics.h"
@@ -203,6 +204,45 @@ void Crt8275Renderer::mouseDrag(int x, int y)
 }
 
 
+void Crt8275Renderer::reservePlanes(int size, int nPlanes)
+{
+    uint8_t** planes[3] = { &m_pixelData, &m_pixelData2, &m_pixelData3 };
+
+    if (size > m_bufSize) {
+        rk86VideoDetach();
+        for (auto plane : planes) {
+            delete[] *plane;
+            *plane = nullptr;
+        }
+        m_bufSize = size;
+    }
+    for (int i = 0; i < nPlanes; i++)
+        if (!*planes[i]) {
+            *planes[i] = new uint8_t [m_bufSize];
+            memset(*planes[i], 0, m_bufSize);
+        }
+}
+
+
+void Crt8275Renderer::showPlanes(const uint8_t* red, const uint8_t* green, const uint8_t* blue, int charWidth, int charHeight)
+{
+    const Frame* frame = m_crt->getFrame();
+
+    // Положение растра на экране телевизора (см. trimImage), в точках кадра
+    const int totalChars = frame->nCharsPerRow + frame->nHrChars;
+    const int centerX = totalChars * charWidth * 583 / 1024 - (frame->nHrChars + 1) * charWidth;
+
+    const int totalLines = frame->nLines * (frame->nRows + frame->nVrRows);
+    int centerY = frame->nLines * frame->nRows / 2;
+    if (totalLines >= 290 && totalLines < 360)
+        centerY = 165 - frame->nLines * frame->nVrRows;
+    else if (totalLines >= 230 && totalLines < 290)
+        centerY = 137 - frame->nLines * frame->nVrRows;
+
+    rk86VideoShow(red, green, blue, m_sizeX, m_sizeY, centerX, centerY * charHeight / frame->nLines);
+}
+
+
 void Crt8275Renderer::primaryRenderFrame()
 {
     calcAspectRatio(m_fntCharWidth);
@@ -218,15 +258,7 @@ void Crt8275Renderer::primaryRenderFrame()
     m_sizeY = nRows * nLines;
 
     m_dataSize = (m_sizeY * m_sizeX) >> 3;
-    if (m_dataSize > m_bufSize) {
-        if (m_pixelData)
-            delete[] m_pixelData;
-        if (m_pixelData2)
-            delete[] m_pixelData2;
-        m_pixelData = new uint8_t [m_dataSize];
-        m_pixelData2 = new uint8_t [m_dataSize];
-        m_bufSize = m_dataSize;
-    }
+    reservePlanes(m_dataSize, 2);
     memcpy(m_pixelData2, m_pixelData, m_dataSize);
     memset(m_pixelData, 0, m_dataSize);
     Crt1Bit rowPtr(m_pixelData);
@@ -303,7 +335,7 @@ void Crt8275Renderer::primaryRenderFrame()
     }
 
     if (!m_primaryRenderer) // do not push it from secondary
-        graphics_set_1bit_buffer(m_pixelData2, m_sizeX, m_sizeY);
+        showPlanes(m_pixelData2, nullptr, nullptr, m_fntCharWidth, nLines);
 }
 
 
@@ -330,12 +362,7 @@ void Crt8275Renderer::altRenderFrame()
     m_sizeY = nRows * nLines;
 
     m_dataSize = nRows * nLines * nChars;
-    if (m_dataSize > m_bufSize) {
-        if (m_pixelData)
-            delete[] m_pixelData;
-        m_pixelData = new uint8_t [m_dataSize];
-        m_bufSize = m_dataSize;
-    }
+    reservePlanes(m_dataSize, 1);
 
     memset(m_pixelData, 0, m_dataSize);
     Crt1Bit rowPtr(m_pixelData);
@@ -403,7 +430,7 @@ void Crt8275Renderer::altRenderFrame()
     }
 
 ///    trimImage(8, nLines);
-    graphics_set_1bit_buffer(m_pixelData, m_sizeX, m_sizeY);
+    showPlanes(m_pixelData, nullptr, nullptr, 8, nLines);
 }
 
 

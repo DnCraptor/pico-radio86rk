@@ -5,7 +5,7 @@
 #define PIO_VIDEO pio0
 #define PIO_VIDEO_ADDR pio0
 
-#define TV_BASE_PIN (6)
+#define TV_BASE_PIN (VGA_BASE_PIN)
 
 // TODO: Сделать настраиваемо
 static const uint8_t textmode_palette[16] = {
@@ -15,7 +15,6 @@ static const uint8_t textmode_palette[16] = {
 #define TEXTMODE_COLS 53
 #define TEXTMODE_ROWS 30
 
-#define RGB888(r, g, b) ((r<<16) | (g << 8 ) | b )
 
 typedef enum {
     TV_OUT_PAL,

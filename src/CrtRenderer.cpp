@@ -251,8 +251,13 @@ void TextCrtRenderer::setAltFontFile(string fontFileName)
 
 void TextCrtRenderer::setAltRender(bool isAltRender)
 {
+#ifdef VGA_DRV
     if (m_useAltFont)
         m_isAltRender = isAltRender;
+#else
+    // 78 символов по 8 точек видны целиком только на VGA 1024x768
+    (void)isAltRender;
+#endif
 }
 
 

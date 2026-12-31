@@ -97,13 +97,46 @@ ObjectFactory::ObjectFactory()
     REG_EMU_CLASS(Dma8257);
     REG_EMU_CLASS(Crt8275);
     REG_EMU_CLASS(Pit8253);
-    REG_EMU_CLASS(Fdc1793);
-    REG_EMU_CLASS(Pic8259);
     REG_EMU_CLASS(GeneralSoundSource);
     REG_EMU_CLASS(Pit8253SoundSource);
     REG_EMU_CLASS(RkPit8253SoundSource);
-    REG_EMU_CLASS(MikroshaPit8253SoundSource);
     REG_EMU_CLASS(Pit8253Helper);
+    REG_EMU_CLASS(RkKeyboard);
+    REG_EMU_CLASS(RkKbdLayout);
+    REG_EMU_CLASS(RkPpi8255Circuit);
+    REG_EMU_CLASS(Kr03Ppi8255Circuit);
+    REG_EMU_CLASS(ApogeyRomDisk);
+    REG_EMU_CLASS(Rk86Core);
+    REG_EMU_CLASS(Rk86Renderer);
+    REG_EMU_CLASS(RkPixeltronRenderer);
+    REG_EMU_CLASS(RkFddRegister);
+    REG_EMU_CLASS(RkFddController);
+    REG_EMU_CLASS(RkFileLoader);
+    REG_EMU_CLASS(TapeRedirector);
+    REG_EMU_CLASS(DiskImage);
+    REG_EMU_CLASS(FdImage);
+    REG_EMU_CLASS(RkTapeOutHook);
+    REG_EMU_CLASS(RkTapeInHook);
+    REG_EMU_CLASS(CloseFileHook);
+    REG_EMU_CLASS(Ret8080Hook);
+    REG_EMU_CLASS(RkRomDisk);
+    REG_EMU_CLASS(ExtRkRomDisk);
+    REG_EMU_CLASS(RomDiskPageSelector);
+    REG_EMU_CLASS(RkSdController);
+    REG_EMU_CLASS(RamDisk);
+    REG_EMU_CLASS(SdCard);
+    REG_EMU_CLASS(SdAdapter);
+    REG_EMU_CLASS(PpiSdAdapter);
+    REG_EMU_CLASS(KrKeyboard);
+    REG_EMU_CLASS(KrKbdLayout);
+    REG_EMU_CLASS(KbdLayoutHelper);
+    REG_EMU_CLASS(KbdTapper);
+
+#ifndef RK86_ONLY
+    // Остальные машины Emu80: в эту сборку не входят
+    REG_EMU_CLASS(Fdc1793);
+    REG_EMU_CLASS(Pic8259);
+    REG_EMU_CLASS(MikroshaPit8253SoundSource);
     REG_EMU_CLASS(OrionMemPageSelector);
     REG_EMU_CLASS(OrionRenderer);
     REG_EMU_CLASS(OrionScreenSelector);
@@ -136,10 +169,6 @@ ObjectFactory::ObjectFactory()
     REG_EMU_CLASS(Ut88Core);
     REG_EMU_CLASS(Ut88AddrSpaceMapper);
     REG_EMU_CLASS(Ut88MemPageSelector);
-    REG_EMU_CLASS(RkKeyboard);
-    REG_EMU_CLASS(RkKbdLayout);
-    REG_EMU_CLASS(RkPpi8255Circuit);
-    REG_EMU_CLASS(Kr03Ppi8255Circuit);
     REG_EMU_CLASS(MikroshaCore);
     REG_EMU_CLASS(MikroshaPpi8255Circuit);
     REG_EMU_CLASS(MikroshaPpi2Circuit);
@@ -157,21 +186,9 @@ ObjectFactory::ObjectFactory()
     REG_EMU_CLASS(PartnerFddControlRegister);
     REG_EMU_CLASS(ApogeyCore);
     REG_EMU_CLASS(ApogeyRenderer);
-    REG_EMU_CLASS(ApogeyRomDisk);
-    REG_EMU_CLASS(Rk86Core);
-    REG_EMU_CLASS(Rk86Renderer);
-    REG_EMU_CLASS(RkPixeltronRenderer);
-    REG_EMU_CLASS(RkFddRegister);
-    REG_EMU_CLASS(RkFddController);
-    REG_EMU_CLASS(RkFileLoader);
     REG_EMU_CLASS(PalmiraCore);
     REG_EMU_CLASS(PalmiraRenderer);
     REG_EMU_CLASS(PalmiraConfigRegister);
-    REG_EMU_CLASS(TapeRedirector);
-    REG_EMU_CLASS(DiskImage);
-    REG_EMU_CLASS(FdImage);
-    REG_EMU_CLASS(RkTapeOutHook);
-    REG_EMU_CLASS(RkTapeInHook);
     REG_EMU_CLASS(MsxTapeOutHook);
     REG_EMU_CLASS(MsxTapeOutHeaderHook);
     REG_EMU_CLASS(MsxTapeInHook);
@@ -180,13 +197,6 @@ ObjectFactory::ObjectFactory()
     REG_EMU_CLASS(RfsTapeOutHeaderHook);
     REG_EMU_CLASS(RfsTapeInHook);
     REG_EMU_CLASS(RfsTapeInHeaderHook);
-    REG_EMU_CLASS(CloseFileHook);
-    REG_EMU_CLASS(Ret8080Hook);
-    REG_EMU_CLASS(RkRomDisk);
-    REG_EMU_CLASS(ExtRkRomDisk);
-    REG_EMU_CLASS(RomDiskPageSelector);
-    REG_EMU_CLASS(RkSdController);
-    REG_EMU_CLASS(RamDisk);
     REG_EMU_CLASS(PeriodicInt8080);
     REG_EMU_CLASS(PageSelector);
     REG_EMU_CLASS(Splitter);
@@ -230,9 +240,6 @@ ObjectFactory::ObjectFactory()
     REG_EMU_CLASS(VectorFddControlRegister);
     REG_EMU_CLASS(VectorHddRegisters);
     REG_EMU_CLASS(Covox);
-    REG_EMU_CLASS(SdCard);
-    REG_EMU_CLASS(SdAdapter);
-    REG_EMU_CLASS(PpiSdAdapter);
     REG_EMU_CLASS(LvovCore);
     REG_EMU_CLASS(LvovRenderer);
     REG_EMU_CLASS(LvovPpi8255Circuit1);
@@ -245,14 +252,10 @@ ObjectFactory::ObjectFactory()
     REG_EMU_CLASS(Kr04Core);
     REG_EMU_CLASS(Kr04Ppi8255Circuit);
     REG_EMU_CLASS(Kr04Renderer);
-    //REG_EMU_CLASS(Ms7007Keyboard);
-    REG_EMU_CLASS(KrKeyboard);
-    REG_EMU_CLASS(KrKbdLayout);
     REG_EMU_CLASS(Kr04PpiColor8255Circuit);
     REG_EMU_CLASS(Kr04Pit8253SoundSource);
     REG_EMU_CLASS(Kr04FileLoader);
     REG_EMU_CLASS(Kr04CpuWaits);
-    REG_EMU_CLASS(KbdLayoutHelper);
     REG_EMU_CLASS(KorvetAddrSpaceSelector);
     REG_EMU_CLASS(KorvetAddrSpace);
     REG_EMU_CLASS(KorvetCore);
@@ -270,7 +273,6 @@ ObjectFactory::ObjectFactory()
     REG_EMU_CLASS(KorvetPit8253SoundSource);
     REG_EMU_CLASS(KorvetCpuCycleWaits);
     REG_EMU_CLASS(KorvetPpiPsgAdapter);
-    REG_EMU_CLASS(KbdTapper);
     REG_EMU_CLASS(Bashkiria2mCore);
     REG_EMU_CLASS(Bashkiria2mRenderer);
     REG_EMU_CLASS(Bashkiria2mPalette);
@@ -281,6 +283,7 @@ ObjectFactory::ObjectFactory()
     REG_EMU_CLASS(Bashkiria2mKbdMem);
     REG_EMU_CLASS(Bashkiria2mPit8253SoundSource);
     REG_EMU_CLASS(Bashkiria2mSpi8251);
+#endif
 
     reg("ConfigTab", &EmuConfigTab::create);
     reg("ConfigRadioSelector", &EmuConfigRadioSelector::create);

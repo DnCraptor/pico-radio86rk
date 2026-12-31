@@ -99,7 +99,7 @@ public:
         p8 += a;
     }
     inline void set4Bit(uint8_t b) { /// b - 0xARGB
-        register uint8_t* p = (uint8_t*)(p8 >> 1);
+        uint8_t* p = (uint8_t*)(p8 >> 1);
         if (p8 & 1) { // high 4-bits
             *p = (*p & 0b00001111) | (b << 4);
         } else { // low 4-bits
@@ -107,8 +107,8 @@ public:
         }
     }
     inline void set4Bit(int a, uint8_t b) { /// b - 0xARGB
-        register uint32_t p82 = p8 + a;
-        register uint8_t* p = (uint8_t*)(p82 >> 1);
+        uint32_t p82 = p8 + a;
+        uint8_t* p = (uint8_t*)(p82 >> 1);
         if (p82 & 1) { // high 4-bits
             *p = (*p & 0b00001111) | (b << 4);
         } else { // low 4-bits
@@ -171,6 +171,11 @@ class Crt8275Renderer : public TextCrtRenderer
         void altRenderFrame() override;
 
         void calcAspectRatio(int charWidth);
+
+        // Выделить плоскости кадра (1..3) не меньше size байт каждая
+        void reservePlanes(int size, int nPlanes);
+        // Отдать кадр на видеовыход; charHeight - строк растра на ряд символов
+        void showPlanes(const uint8_t* red, const uint8_t* green, const uint8_t* blue, int charWidth, int charHeight);
     private:
         double m_freqMHz;
         double m_frameRate;

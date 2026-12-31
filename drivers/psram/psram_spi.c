@@ -1,4 +1,6 @@
+#include <pico.h>
 #include "psram_spi.h"
+#ifdef PSRAM_PIN_CS
 
 static psram_spi_inst_t psram_spi;
 
@@ -277,3 +279,11 @@ const static uint8_t read_id_command[] = {
 void psram_id(uint8_t rx[8]) {
     pio_spi_write_read_dma_blocking(&psram_spi, read_id_command, sizeof(read_id_command), rx, 8);
 }
+#else
+// На плате нет SPI PSRAM
+uint32_t psram_size() { return 0; }
+uint32_t init_psram() { return 0; }
+void psram_cleanup() {}
+void write8psram(uint32_t addr32, uint8_t v) { (void)addr32; (void)v; }
+uint8_t read8psram(uint32_t addr32) { (void)addr32; return 0xff; }
+#endif

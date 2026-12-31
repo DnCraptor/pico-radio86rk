@@ -28,53 +28,73 @@ using namespace std;
 // Ram implementation
 
 static size_t sram_used = 0;
-
+static unsigned sram_count = 0;
 static FIL f;
+static bool pagefileOpen = false;
 static const char PAGEFILE[] = "/emu80/m1p2-emu80.pagefile";
 
 SRam::SRam(unsigned memSize) : m_size(memSize), m_offset(sram_used)
 {
     m_supportsTags = true;
-/// TODO:    memset(m_buf, 0, memSize);
     sram_used += m_size;
-    f_open(&f, PAGEFILE, FA_READ | FA_WRITE | FA_CREATE_ALWAYS);
+    ++sram_count;
+    if (butter_psram_size() >= sram_used) {
+        for (size_t i = m_offset; i < sram_used; ++i)
+            PSRAM_DATA[i] = 0;
+    } else if (psram_size() >= sram_used) {
+        for (size_t i = m_offset; i < sram_used; ++i)
+            write8psram(i, 0);
+    } else {
+        if (!pagefileOpen)
+            pagefileOpen = f_open(&f, PAGEFILE, FA_READ | FA_WRITE | FA_CREATE_ALWAYS) == FR_OK;
+        if (pagefileOpen) {
+            static const uint8_t zero[512] = {};
+            UINT bw;
+            if (f_lseek(&f, m_offset) == FR_OK) {
+                for (unsigned i = 0; i < memSize; i += sizeof(zero)) {
+                    unsigned n = memSize - i < sizeof(zero) ? memSize - i : sizeof(zero);
+                    if (f_write(&f, zero, n, &bw) != FR_OK || bw != n) break;
+                }
+                f_sync(&f);
+            }
+        }
+    }
+}
+
+void SRam::shutdown() {
+    if (pagefileOpen) f_sync(&f);
 }
 
 SRam::~SRam() {
-    sram_used -= m_size; /// TODO: ensure order
-    f_close(&f);
+    if (--sram_count == 0) {
+        if (pagefileOpen) f_close(&f);
+        pagefileOpen = false;
+        sram_used = 0;
+    }
 }
 
-void SRam::writeByte(int addr, uint8_t value) {
+void __not_in_flash_func(SRam::writeByte)(int addr, uint8_t value) {
+    if (addr < 0 || addr >= m_size) return;
     size_t off = m_offset + addr;
-    if (butter_psram_size() > off) {
-        PSRAM_DATA[off] = value;
-        return;
-    }
-    if (psram_size() > off) {
-        write8psram(off, value);
-        return;
-    }
-    UINT br;
-    FSIZE_t lba = m_offset;
-    f_lseek(&f, lba + addr);
-    f_write(&f, &value, 1, &br);
+    m_lastTag = m_tag;
+    if (butter_psram_size() > off) { PSRAM_DATA[off] = value; return; }
+    if (psram_size() > off) { write8psram(off, value); return; }
+    UINT bw;
+    if (pagefileOpen && (f_tell(&f) == off || f_lseek(&f, off) == FR_OK))
+        f_write(&f, &value, 1, &bw);
 }
 
-uint8_t SRam::readByte(int addr) {
+uint8_t __not_in_flash_func(SRam::readByte)(int addr) {
+    if (addr < 0 || addr >= m_size) return 0xFF;
     size_t off = m_offset + addr;
-    if (butter_psram_size() > off) {
-        return PSRAM_DATA[off];
-    }
-    if (psram_size() > off) {
-        return read8psram(off);
-    }
-    UINT br;
-    FSIZE_t lba = m_offset;
-    f_lseek(&f, lba + addr);
+    m_lastTag = m_tag;
+    if (butter_psram_size() > off) return PSRAM_DATA[off];
+    if (psram_size() > off) return read8psram(off);
     uint8_t value;
-    f_read(&f, &value, 1, &br);
-    return value;
+    UINT br;
+    if (pagefileOpen && (f_tell(&f) == off || f_lseek(&f, off) == FR_OK) &&
+        f_read(&f, &value, 1, &br) == FR_OK && br == 1) return value;
+    return 0xFF;
 }
 
 Ram::Ram(unsigned memSize)
@@ -102,7 +122,7 @@ Ram::~Ram()
 
 
 
-void Ram::writeByte(int addr, uint8_t value)
+void __not_in_flash_func(Ram::writeByte)(int addr, uint8_t value)
 {
     m_lastTag = m_tag;
     if (m_addrMask)
@@ -113,7 +133,7 @@ void Ram::writeByte(int addr, uint8_t value)
 
 
 
-uint8_t Ram::readByte(int addr)
+uint8_t __not_in_flash_func(Ram::readByte)(int addr)
 {
     m_lastTag = m_tag;
     if (m_addrMask)

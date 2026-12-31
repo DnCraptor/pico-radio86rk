@@ -24,6 +24,8 @@
 
 using namespace std;
 
+#ifndef RK86_ONLY
+
 ApogeyCore::ApogeyCore()
 {
     //
@@ -430,6 +432,9 @@ string ApogeyRenderer::getPropertyStringValue(const string& propertyName)
     }
     return "";
 }
+
+
+#endif // RK86_ONLY
 
 
 void ApogeyRomDisk::setPortC(uint8_t value)

@@ -38,6 +38,27 @@
 
 using namespace std;
 
+namespace {
+
+// Поток поверх прочитанного файла, без промежуточных копий: в памяти RP2040
+// под три экземпляра текста конфигурации места нет.
+class MemoryStream : private std::streambuf, public std::istream
+{
+public:
+    MemoryStream(uint8_t* buffer, int offset, int size) : std::istream(this), m_buffer(buffer)
+    {
+        char* begin = reinterpret_cast<char*>(buffer) + offset;
+        setg(begin, begin, begin + size);
+    }
+    ~MemoryStream() override { delete[] m_buffer; }
+
+private:
+    uint8_t* m_buffer;
+};
+
+}
+
+
 ConfigReader::ConfigReader(string configFileName, string platformName)
 {
     if (platformName == "")
@@ -74,17 +95,11 @@ void ConfigReader::openFile()
         m_inputStream = new istringstream("");
         return;
     }
-    uint8_t* dataPtr = buf;
-    if (fileSize >= 3 && buf[0] == 0xEF && buf[1] == 0xBB && buf[2] == 0xBF) {
-        // UTF-8 BOM
-        dataPtr +=3;
-        fileSize -= 3;
-    }
-    string s((const char*)dataPtr, fileSize);
-    if(buf)
-        delete[] buf;
+    int offset = 0;
+    if (fileSize >= 3 && buf[0] == 0xEF && buf[1] == 0xBB && buf[2] == 0xBF)
+        offset = 3; // UTF-8 BOM
     m_curLine = 0;
-    m_inputStream = new istringstream(s);
+    m_inputStream = new MemoryStream(buf, offset, fileSize - offset);
 }
 
 

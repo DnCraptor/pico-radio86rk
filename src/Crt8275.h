@@ -42,7 +42,7 @@ struct __packed SymbolAttributes {
     inline bool hglt(void) const { return bitRead(bits, 2); }   // highlight
     inline bool gpa0(void) const { return bitRead(bits, 1); }   // general purpose 1
     inline bool gpa1(void) const { return bitRead(bits, 0); }   // general purpose 2
-    inline uint8_t attrs() const { bits; }
+    inline uint8_t attrs() const { return bits; }
     inline void rvv (bool b) { bitWrite(bits, 3, b); }
     inline void hglt(bool b) { bitWrite(bits, 2, b); }
     inline void gpa0(bool b) { bitWrite(bits, 1, b); }
@@ -65,11 +65,13 @@ struct __packed Symbol {
 
 
 struct __packed Frame {
-    int nRows;          // line number from top
-    int nCharsPerRow;
-    int nLines;
-    bool isOffsetLineMode;
-    Symbol symbols[64][128]; // array of symbols
+    static constexpr int c_maxChars = 80; // предел ВГ75: в буфере строки 80 символов
+
+    int nRows = 1;      // line number from top
+    int nCharsPerRow = 1;
+    int nLines = 1;
+    bool isOffsetLineMode = false;
+    Symbol (*symbols)[c_maxChars] = nullptr; // строки символов, см. Crt8275::reserveRows()
 
     // data for alternavive renderer
     int cursorRow;
@@ -80,8 +82,8 @@ struct __packed Frame {
     //CursorFormat cursorFormat;
 
     // data for format change check
-    int nHrChars;
-    int nVrRows;
+    int nHrChars = 2;
+    int nVrRows = 1;
 };
 
 
@@ -109,6 +111,7 @@ class Crt8275 : public AddressableDevice, public IActive
     };
 
     public:
+        ~Crt8275() override { delete[] m_frame.symbols; }
         bool setProperty(const std::string& propertyName, const EmuValuesList& values) override;
         void init() override;
         void reset() override;
@@ -173,6 +176,8 @@ class Crt8275 : public AddressableDevice, public IActive
         uint8_t m_fifo[16];          // FIFO buffer
 
         Frame m_frame;               // output frame
+        int m_frameRows = 0;         // rows allocated in m_frame
+        bool reserveRows(int nRows);
 
         CrtCommand m_crtCmd;         // current CRT command
         int m_parameterNum;
