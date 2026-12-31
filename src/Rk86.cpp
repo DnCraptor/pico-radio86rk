@@ -144,7 +144,8 @@ void Rk86Renderer::primaryRenderFrame()
     m_sizeY = nRows * nLines;
     m_dataSize = (m_sizeY * m_sizeX) >> 3;
 
-    reservePlanes(m_dataSize, color ? 3 : 2);
+    if (!reservePlanes(m_dataSize, color ? 3 : 2))
+        return;
 
     // Ч/б кадр строится в невидимой плоскости, цветной - сразу в трёх видимых
     uint8_t* planes[3] = { m_pixelData, m_pixelData2, m_pixelData3 };

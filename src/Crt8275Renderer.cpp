@@ -20,6 +20,7 @@
 
 #include <sstream>
 #include <cstring>
+#include <new>
 
 #include "Globals.h"
 #include "Crt8275Renderer.h"
@@ -204,23 +205,34 @@ void Crt8275Renderer::mouseDrag(int x, int y)
 }
 
 
-void Crt8275Renderer::reservePlanes(int size, int nPlanes)
+// false - не хватило памяти (огромный экран на RP2040): кадр пропускается
+bool Crt8275Renderer::reservePlanes(int size, int nPlanes)
 {
     uint8_t** planes[3] = { &m_pixelData, &m_pixelData2, &m_pixelData3 };
 
-    if (size > m_bufSize) {
+    auto release = [&planes] {
         rk86VideoDetach();
         for (auto plane : planes) {
             delete[] *plane;
             *plane = nullptr;
         }
+    };
+
+    if (size > m_bufSize) {
+        release();
         m_bufSize = size;
     }
     for (int i = 0; i < nPlanes; i++)
         if (!*planes[i]) {
-            *planes[i] = new uint8_t [m_bufSize];
+            *planes[i] = new (std::nothrow) uint8_t [m_bufSize];
+            if (!*planes[i]) {
+                release();
+                m_bufSize = 0;
+                return false;
+            }
             memset(*planes[i], 0, m_bufSize);
         }
+    return true;
 }
 
 
@@ -258,7 +270,8 @@ void Crt8275Renderer::primaryRenderFrame()
     m_sizeY = nRows * nLines;
 
     m_dataSize = (m_sizeY * m_sizeX) >> 3;
-    reservePlanes(m_dataSize, 2);
+    if (!reservePlanes(m_dataSize, 2))
+        return;
     memcpy(m_pixelData2, m_pixelData, m_dataSize);
     memset(m_pixelData, 0, m_dataSize);
     Crt1Bit rowPtr(m_pixelData);
@@ -362,7 +375,8 @@ void Crt8275Renderer::altRenderFrame()
     m_sizeY = nRows * nLines;
 
     m_dataSize = nRows * nLines * nChars;
-    reservePlanes(m_dataSize, 1);
+    if (!reservePlanes(m_dataSize, 1))
+        return;
 
     memset(m_pixelData, 0, m_dataSize);
     Crt1Bit rowPtr(m_pixelData);

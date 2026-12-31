@@ -174,6 +174,8 @@ if(PICO_PLATFORM MATCHES "rp2040")
 endif()
 target_link_options(${PROJECT_NAME} PRIVATE -Wl,--gc-sections)
 target_compile_definitions(${PROJECT_NAME} PRIVATE ORION_SCANLINES RK86_ONLY)
+# Нехватку памяти под экран и файлы обрабатывает сама программа (new (std::nothrow))
+target_compile_definitions(${PROJECT_NAME} PRIVATE PICO_MALLOC_PANIC=0)
 
 # pull in common dependencies
 target_link_libraries(${PROJECT_NAME} PRIVATE

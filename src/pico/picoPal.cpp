@@ -6,6 +6,7 @@
 #include "ffPalFile.h"
 #include "rk86BuiltinConfig.h"
 
+#include <new>
 #include <sstream>
 #include <iostream>
 
@@ -75,7 +76,11 @@ uint8_t* palReadFile(const string& fileName, int &fileSize, bool useBasePath)
     FIL file;
     if (f_open(&file, fullFileName.c_str(), FA_READ) == FR_OK) {
         fileSize = f_size(&file);
-        uint8_t* buf = new uint8_t[fileSize];
+        uint8_t* buf = new (std::nothrow) uint8_t[fileSize];
+        if (!buf) {
+            f_close(&file);
+            return nullptr;
+        }
         UINT br;
         f_read(&file, buf, fileSize, &br);
         f_close(&file);

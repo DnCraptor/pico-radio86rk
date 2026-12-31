@@ -173,7 +173,7 @@ class Crt8275Renderer : public TextCrtRenderer
         void calcAspectRatio(int charWidth);
 
         // Выделить плоскости кадра (1..3) не меньше size байт каждая
-        void reservePlanes(int size, int nPlanes);
+        bool reservePlanes(int size, int nPlanes);
         // Отдать кадр на видеовыход; charHeight - строк растра на ряд символов
         void showPlanes(const uint8_t* red, const uint8_t* green, const uint8_t* blue, int charWidth, int charHeight);
     private:
