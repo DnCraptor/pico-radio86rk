@@ -1,0 +1,79 @@
+{
+  "$schema": "https://raw.githubusercontent.com/rh1tech/frank-firmware/main/schema/firmware.schema.json",
+  "schema": 1,
+  "slug": "pico-radio86rk",
+  "name": "Radio-86RK",
+  "category": "computer",
+  "authors": [
+    "DnCraptor",
+    "Viktor Pykhonin"
+  ],
+  "psram": "none",
+  "audio": [
+    "I2S",
+    "PWM",
+    "HDMI"
+  ],
+  "screenshots": [
+    "screens/1.png",
+    "screens/2.png"
+  ],
+  "text": {
+    "en": {
+      "excerpt": "Radio-86RK, a Soviet DIY home computer: programs and floppy images from the SD card, HDMI, VGA or TV picture.",
+      "summary": "An emulator of the Radio-86RK, a Soviet home computer that readers of the Radio magazine built themselves, based on Emu80 v4 by Viktor Pykhonin. The ROM is built in; programs, floppy images and tape recordings are loaded from the SD card.",
+      "highlights": [
+        "Programs: .rk, .rkr, .gam.",
+        "Floppy images: .rdi, .rkdisk; tape recordings: .wav, .csw.",
+        "Monochrome picture and several colour modes.",
+        "Speed control, pause and three keyboard layouts.",
+        "HDMI, VGA, composite PAL/NTSC or RGB, depending on the board and the file.",
+        "PS/2 and USB keyboards."
+      ]
+    },
+    "ru": {
+      "excerpt": "Радио-86РК: программы и образы дискет с SD-карты, картинка на HDMI, VGA или телевизоре.",
+      "summary": "Эмулятор Радио-86РК, советского домашнего компьютера, который собирали своими руками читатели журнала «Радио», на основе Emu80 v4 Виктора Пыхонина. ПЗУ встроено, программы, образы дискет и записи с магнитофона загружаются с SD-карты.",
+      "highlights": [
+        "Программы: .rk, .rkr, .gam.",
+        "Образы дискет: .rdi, .rkdisk; записи с магнитофона: .wav, .csw.",
+        "Монохромная картинка и несколько вариантов цвета.",
+        "Регулировка скорости, пауза и три раскладки клавиатуры.",
+        "HDMI, VGA, композит PAL/NTSC или RGB, смотря какая плата и какой файл.",
+        "Клавиатуры PS/2 и USB."
+      ]
+    }
+  },
+  "entries": [
+    {
+      "id": "pico-radio86rk",
+      "title": "Radio-86RK (Murmulator)",
+      "description": "Radio-86RK, a Soviet DIY home computer. Programs, floppy images and tape recordings from the SD card.",
+      "controls": "Alt+F3: load and run, Alt+C: colour modes, Alt+F11: reset, Alt+P: pause.",
+      "launcher": false
+    }
+  ],
+  "files": [
+    {
+      "match": "*-rk86-*",
+      "variant": ""
+    },
+    {
+      "match": "*-TV-SOFT-PAL-*",
+      "variant": "PAL"
+    },
+    {
+      "match": "*-TV-SOFT-NTSC-*",
+      "variant": "NTSC"
+    },
+    {
+      "match": "*-TV-RGB-*",
+      "video": "RGB"
+    },
+    {
+      "match": "*-DVI640-*",
+      "video": "DVI",
+      "variant": "640x480"
+    }
+  ]
+}
