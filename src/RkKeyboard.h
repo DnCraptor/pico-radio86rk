@@ -100,7 +100,7 @@ class RkKeyboard : public Keyboard
 
         uint8_t m_keys[8];
         uint8_t m_ctrlKeys;
-        uint8_t m_mask;
+        uint8_t m_mask = 0;
 
 };
 
@@ -132,7 +132,7 @@ class Ms7007Keyboard : public Keyboard
         };
 
         uint16_t m_keys[8];
-        uint8_t m_mask;
+        uint8_t m_mask = 0;
 };
 
 

@@ -211,12 +211,15 @@ static const uint8_t cc_ex[0x100] = {
     6, 0, 0, 0, 7, 0, 0, 2, 6, 0, 0, 0, 7, 0, 0, 2
 };
 
-unsigned CpuZ80::cb_prefix(unsigned adr)
+unsigned CpuZ80::cb_prefix(unsigned adr, bool indexed)
 {
     unsigned temp = 0, acu, op, cbits;
 
         op = GetBYTE(PC);
-        unsigned cycles = cc_cb[op];
+        // DD CB d op: BIT 20 тактов, остальные 23; второй байт кода R не меняет
+        unsigned cycles = indexed ? ((op & 0xc0) == 0x40 ? 20 : 23) : cc_cb[op];
+        if (!indexed)
+            incR();
 
         switch (op & 7) {
         case 0: ++PC; acu = hreg(BC); break;
@@ -305,6 +308,7 @@ unsigned CpuZ80::dfd_prefix(uint16_t& IXY)
         op = GetBYTE(PC);
         ++PC;
         unsigned cycles = cc_xy[op];
+        incR();
 
         switch (op) {
         case 0x09:          /* ADD IXY,BC */
@@ -752,7 +756,7 @@ unsigned CpuZ80::dfd_prefix(uint16_t& IXY)
             break;
         case 0xCB:          /* CB prefix */
             adr = IXY + (signed char) GetBYTE(PC); ++PC;
-            cycles = cb_prefix(adr);
+            cycles = cb_prefix(adr, true);
             break;
         case 0xE1:          /* POP IXY */
             POP(IXY);
@@ -771,6 +775,7 @@ unsigned CpuZ80::dfd_prefix(uint16_t& IXY)
             break;
         default:            /* ignore DD */
             PC--;
+            ir = (ir & 0xff80) | ((ir - 1) & 0x7f); // код будет выбран заново
             cycles = 0;
         }
     return cycles;
@@ -787,6 +792,7 @@ unsigned CpuZ80::simz80()
     op = GetBYTE(PC);
     ++PC;
     cycles = cc_op[op];
+    incR();
 
     switch(op) {
     case 0x00:          /* NOP */
@@ -2030,6 +2036,7 @@ unsigned CpuZ80::simz80()
         op = GetBYTE(PC);
         ++PC;
         cycles = cc_ed[op];
+        incR();
         switch (op) {
         case 0x40:          /* IN B,(C) */
             temp = io_input(lreg(BC));
@@ -2069,6 +2076,9 @@ unsigned CpuZ80::simz80()
             POP(PC);
             break;
         case 0x46:          /* IM 0 */
+        case 0x4E:
+        case 0x66:
+        case 0x6E:
             IM = 0;
             break;
         case 0x47:          /* LD I,A */
@@ -2134,6 +2144,7 @@ unsigned CpuZ80::simz80()
             PC += 2;
             break;
         case 0x56:          /* IM 1 */
+        case 0x76:
             IM = 1;
             break;
         case 0x57:          /* LD A,I */
@@ -2166,6 +2177,7 @@ unsigned CpuZ80::simz80()
             PC += 2;
             break;
         case 0x5E:          /* IM 2 */
+        case 0x7E:
             IM = 2;
             break;
         case 0x5F:          /* LD A,R */
@@ -2311,14 +2323,14 @@ unsigned CpuZ80::simz80()
         case 0xA2:          /* INI */
             PutBYTE(HL, io_input(lreg(BC))); ++HL;
             SETFLAG(N, 1);
-            Sethreg(BC, lreg(BC) - 1);
-            SETFLAG(Z, lreg(BC) == 0);
+            Sethreg(BC, hreg(BC) - 1);
+            SETFLAG(Z, hreg(BC) == 0);
             break;
         case 0xA3:          /* OUTI */
             io_output(lreg(BC), GetBYTE(HL)); ++HL;
             SETFLAG(N, 1);
-            Sethreg(BC, lreg(BC) - 1);
-            SETFLAG(Z, lreg(BC) == 0);
+            Sethreg(BC, hreg(BC) - 1);
+            SETFLAG(Z, hreg(BC) == 0);
             break;
         case 0xA8:          /* LDD */
             acu = GetBYTE(HL); --HL;
@@ -2342,14 +2354,14 @@ unsigned CpuZ80::simz80()
         case 0xAA:          /* IND */
             PutBYTE(HL, io_input(lreg(BC))); --HL;
             SETFLAG(N, 1);
-            Sethreg(BC, lreg(BC) - 1);
-            SETFLAG(Z, lreg(BC) == 0);
+            Sethreg(BC, hreg(BC) - 1);
+            SETFLAG(Z, hreg(BC) == 0);
             break;
         case 0xAB:          /* OUTD */
             io_output(lreg(BC), GetBYTE(HL)); --HL;
             SETFLAG(N, 1);
-            Sethreg(BC, lreg(BC) - 1);
-            SETFLAG(Z, lreg(BC) == 0);
+            Sethreg(BC, hreg(BC) - 1);
+            SETFLAG(Z, hreg(BC) == 0);
             break;
         case 0xB0:          /* LDIR */
             acu = GetBYTE(HL++);
@@ -2497,7 +2509,6 @@ unsigned CpuZ80::simz80()
     case 0xFB:          /* EI */
         m_iffPendingCnt = 2;
         IFF = 0;
-        m_core->inte(true);  // there is no INTE output in Z80 though
         break;
     case 0xFC:          /* CALL M,nnnn */
         CALLC(TSTFLAG(S));

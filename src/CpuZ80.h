@@ -111,7 +111,8 @@ class CpuZ80 : public Cpu8080Compatible
         int m_iffPendingCnt = 0;
         bool m_stackOperation = false;
 
-        unsigned cb_prefix(unsigned adr);
+        unsigned cb_prefix(unsigned adr, bool indexed = false);
+        inline void incR() {ir = (ir & 0xff80) | ((ir + 1) & 0x7f);}
         unsigned dfd_prefix(uint16_t& IXY);
         unsigned simz80();
 };

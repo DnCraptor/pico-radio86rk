@@ -73,6 +73,7 @@ void Crt8275::reset()
     m_nHrChars = 2;
     m_cursorPos = 0;
     m_cursorRow = 0;
+    m_curRow = 0;
     m_isIntsEnabled = false;
     m_statusReg = 0;
     m_cmdReg = 0;
