@@ -135,14 +135,14 @@ uint8_t Dma8257::readByte(int addr)
             if (m_isLoByte)
                 value = (m_count[ch] & 0xFF);
             else
-                value = (m_addr[ch] & 0xFF00) >> 8;
+                value = (m_count[ch] & 0xFF00) >> 8;
             m_isLoByte = !m_isLoByte;
         } else {
             // Address register
             if (m_isLoByte)
                 value = (m_addr[ch] & 0xFF);
             else
-                value = (m_count[ch] & 0xFF00) >> 8;
+                value = (m_addr[ch] & 0xFF00) >> 8;
             m_isLoByte = !m_isLoByte;
         }
     }

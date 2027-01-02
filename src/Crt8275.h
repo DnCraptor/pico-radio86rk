@@ -158,6 +158,7 @@ class Crt8275 : public AddressableDevice, public IActive
         bool m_isTransparentAttr;    // transparent attribute mode
         int  m_nVrRows;              // vertical retrace rows
         int  m_nHrChars;             // horisontal retrace characters
+        int  m_burstCount = 1;       // DMA cycles per burst
         int  m_cursorPos;            // cursor char position
         int  m_cursorRow;            // cursor row position
         bool m_isIntsEnabled;        // enable interrupts flag

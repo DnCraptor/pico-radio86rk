@@ -340,6 +340,7 @@ void Crt8275::writeByte(int addr, uint8_t value)
                     break;
                 case 1:
                     // Start Display
+                    m_burstCount = 1 << (value & 0x03);
                     m_statusReg |= 0x44; // VE & IE
                     m_isIntsEnabled = true;
                     m_isDisplayStarted = true;
@@ -466,11 +467,18 @@ void Crt8275::operate()
     }
 
     if (m_curRow < m_nRows) {
+        int burstPos = 0;
         while (!m_isDmaStoppedForFrame && !m_isDmaStoppedForRow) {
             uint8_t byte = 0;
             m_dma->dmaRequest(m_dmaChannel, byte, 0);
             if (putCharToBuffer(byte))
                 break;
+            // Код остановки ПДП не в конце строки и не в конце пакета:
+            // ВГ75 успевает запросить и выбросить ещё один байт
+            if ((m_isDmaStoppedForFrame || m_isDmaStoppedForRow)
+                    && m_curBufPos != m_nCharsPerRow && burstPos != m_burstCount - 1)
+                m_dma->dmaRequest(m_dmaChannel, byte, 0);
+            burstPos = (burstPos + 1) % m_burstCount;
         }
 
         displayBuffer();

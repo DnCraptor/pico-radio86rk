@@ -182,6 +182,7 @@ void Cpu8080Compatible::addHook(CpuHook* hook)
     if (!m_hooksMap[addr])
         m_hooksMap[addr] = new list<CpuHook*>;
     m_hooksMap[addr]->push_back(hook);
+    m_hookPages[addr >> 13] |= 1u << ((addr >> 8) & 0x1f);
 }
 
 
@@ -189,7 +190,7 @@ void Cpu8080Compatible::removeHook(CpuHook* hook)
 {
     Cpu::removeHook(hook);
     uint16_t addr = hook->getHookAddr();
-    list<CpuHook*>* hookList = m_hooksMap[addr];
+    list<CpuHook*>* hookList = getHooks(addr);
     if (hookList) {
         hookList->remove(hook);
         if (hookList->empty()) {

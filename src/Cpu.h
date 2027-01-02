@@ -140,7 +140,18 @@ class Cpu8080Compatible : public Cpu
         int io_input(int port);
         void io_output(int port, int value);
 
+        // Есть ли перехват по адресу addr. Обращаться к m_hooksMap[addr] на каждой
+        // команде нельзя: это заводит по записи на каждый исполненный адрес
+        std::list<CpuHook*>* getHooks(uint16_t addr) const
+        {
+            if (!(m_hookPages[addr >> 13] & (1u << ((addr >> 8) & 0x1f))))
+                return nullptr;
+            auto it = m_hooksMap.find(addr);
+            return it != m_hooksMap.end() ? it->second : nullptr;
+        }
+
         std::map<uint16_t, std::list<CpuHook*>*> m_hooksMap;
+        uint32_t m_hookPages[8] = {}; // по биту на 256 адресов
 };
 
 #endif // CPU_H

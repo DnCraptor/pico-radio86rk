@@ -199,6 +199,9 @@ static void menu_text_build_runs(int output_width)
     menu_text_runs_width = output_width;
 }
 
+// Слово без требования к выравниванию
+typedef uint32_t __attribute__((aligned(1), may_alias)) tv_word_t;
+
 static inline __attribute__((always_inline))
 void menu_text_emit_run(uint8_t** output_ptr, uint32_t waveform,
                         unsigned* phase_ptr, unsigned run)
@@ -255,10 +258,38 @@ static void __not_in_flash_func(render_menu_text_line_tv)(
     unsigned source_x = 0;
     unsigned phase = 0;
 
-    for (unsigned cell_x = 0;
-         cell_x < MENU_TEXT_COLS;
-         ++cell_x) {
-        const uint16_t cell = cells[cell_x];
+    /*
+     * Горячая часть: на каждую точку знака одна запись слова, в котором волна
+     * цвета уже довёрнута до фазы этой точки; лишние байты перекроет следующая
+     * точка. Последний знак ниже выводится побайтно, чтобы не писать за край
+     * строки. RP2040 не пишет слова по невыровненным адресам, там побайтно
+     * выводятся все знаки.
+     */
+#if !PICO_RP2040
+    const uint8_t* run = menu_text_runs;
+    for (; source_x < (MENU_TEXT_COLS - 1) * MENU_TEXT_GLYPH_W;
+         source_x += MENU_TEXT_GLYPH_W) {
+        const uint16_t cell = *cells++;
+        uint32_t glyph =
+            menu_font_8x8_sram[((uint8_t)cell << 3) + glyph_line];
+        const uint32_t attr = cell >> 8;
+        const uint32_t fg = conv_color[li][200u + (attr & 0x0fu)];
+        const uint32_t bg = conv_color[li][200u + (attr >> 4)];
+
+        for (unsigned bit = 0; bit < MENU_TEXT_GLYPH_W; ++bit) {
+            const uint32_t wave = (glyph & 1u) ? fg : bg;
+            const unsigned turn = (phase & 3u) * 8u;
+            *(tv_word_t*)(output + phase) =
+                (wave >> turn) | (wave << ((32u - turn) & 31u));
+            glyph >>= 1;
+            phase += *run++;
+        }
+    }
+    output += phase;
+#endif
+
+    for (; source_x < MENU_TEXT_COLS * MENU_TEXT_GLYPH_W;) {
+        const uint16_t cell = *cells++;
         const uint8_t glyph =
             menu_font_8x8_sram[
                 ((uint8_t)cell << 3) + glyph_line];
@@ -1281,14 +1312,11 @@ static bool __time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) 
                 if (text) {
                     const int output_width =
                         video_mode.img_W - d_end;
-                    tv_fill_u8(output_buffer8,
-                               video_mode.LVL_BLACK_TMPL,
-                               output_width);
                     render_menu_text_line_tv(
                         output_buffer8, y, img_H,
                         output_width, li);
-                    break;
-                }
+                    // Не break: он вышел бы из while, и строка не попала бы в DMA
+                } else
 #endif
 
                 switch (tv_out_mode.mode_bpp) {

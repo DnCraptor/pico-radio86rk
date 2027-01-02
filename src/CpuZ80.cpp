@@ -2559,7 +2559,7 @@ void CpuZ80::operate()
 {
     if (!m_hooksDisabled) {
         bool retFlag = false;
-        list<CpuHook*>* hookList = m_hooksMap[PC];
+        list<CpuHook*>* hookList = getHooks(PC);
         if (hookList) {
             for (auto it = hookList->begin(); it != hookList->end(); it++)
                 retFlag = retFlag || (*it)->hookProc();
